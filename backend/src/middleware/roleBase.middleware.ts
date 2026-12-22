@@ -21,11 +21,6 @@ export function requireAuth(req: Request, res: Response, next: NextFunction){
             res.cookie('token', newRefreshToken, cookieOption())
             next()
         } else {
-            // res.status(403).json(responseObject({
-            //     success: false,
-            //     message: 'Missing tokens'
-            // }))
-            // return;
             next(new Error('Missing tokens'))
         }
     } catch(err: any){

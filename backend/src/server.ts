@@ -8,6 +8,7 @@ import mongoSanitize from "express-mongo-sanitize"
 import bodyParser from "body-parser";
 import { xss } from "express-xss-sanitizer";
 import { requireAuth } from "./middleware/roleBase.middleware";
+import itemsRoute from "./routes/items.routes";
 
 const app = express();
 
@@ -73,6 +74,7 @@ app.get('/ready-check', (req, res, next) => {
 
 // routes
 app.use('/auth', authRoutes);
+app.use('/items', itemsRoute);
 
 // handle unmatched routes
 app.use((req, res, next) => {
