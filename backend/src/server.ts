@@ -1,0 +1,56 @@
+import express, { NextFunction, Request, Response } from "express"
+import authRoutes from "./routes/auth.routes";
+import { globalErrorHandler } from "./lib/customErrorHandler";
+import { connectDB } from "./db/dbConnection";
+import mongoose from "mongoose";
+import cookieParser from 'cookie-parser'
+
+const app = express();
+
+app.disable('x-powered-by');
+app.use(express.json());
+app.use(cookieParser());
+
+const PORT = process.env.PORT || 8000;
+
+connectDB((err, success) => {
+    if(err){
+        return console.log(err)
+    }
+    app.listen(PORT, () => {
+        console.log(`server listening on http://localhost:${PORT}`)
+    });
+    console.log(success)
+})
+
+// health check
+app.get('/health', (req, res, next) => {
+    res.status(200).json({ok: true});
+    next()
+})
+
+// ensure all required service is connected
+app.get('/ready-check', (req, res, next) => {
+    if(mongoose.connection.readyState == 1){
+        res.status(200).json({
+            ready: true
+        })
+        return;
+    } 
+    res.status(400).json({
+        ready: false
+    })
+})
+
+// routes
+app.use('/auth', authRoutes);
+
+// handle unmatched routes
+app.use((req, res, next) => {
+    res.status(404).json({
+        message: "page not found"
+    })
+})
+
+// global error handler
+app.use(globalErrorHandler)

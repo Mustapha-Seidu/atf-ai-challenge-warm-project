@@ -1,0 +1,43 @@
+# Dependencies (matches root, /frontend, /backend, and all nested folders)
+**/node_modules/
+
+# Environment & Secret Files (root, /frontend, /backend, and nested)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+
+# Keys, Certificates & Credentials
+*.pem
+*.key
+*.cert
+*.crt
+*.p12
+*.pfx
+*secret*
+*credentials*
+serviceAccountKey.json
+
+# Build Outputs & Caches
+**/dist/
+**/build/
+**/.next/
+**/.vite/
+**/.cache/
+*.tsbuildinfo
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
