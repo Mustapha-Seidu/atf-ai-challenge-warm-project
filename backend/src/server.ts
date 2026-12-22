@@ -4,8 +4,29 @@ import { globalErrorHandler } from "./lib/customErrorHandler";
 import { connectDB } from "./db/dbConnection";
 import mongoose from "mongoose";
 import cookieParser from 'cookie-parser'
+import mongoSanitize from "express-mongo-sanitize"
+import bodyParser from "body-parser";
+import { xss } from "express-xss-sanitizer";
 
 const app = express();
+
+app.use(bodyParser.json({limit: '1kb'}));
+app.use(bodyParser.urlencoded({limit: '1kb', extended: true}));
+app.use(xss()); // prevent XSS
+
+// To make req.query writable to prevent reassigning error in express: v5
+app.use((req, res, next) => {
+  Object.defineProperty(req, 'query', {
+    value: { ...req.query },
+    writable: true,
+    configurable: true,
+    enumerable: true,
+  });
+  next();
+});
+
+// replace object keys starting with '$' to '-'
+app.use(mongoSanitize({ allowDots: true, replaceWith: '-' }))
 
 app.disable('x-powered-by');
 app.use(express.json());
