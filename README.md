@@ -230,7 +230,7 @@ Outside Docker: `npm run build --prefix backend`, `npm run lint --prefix fronten
 
 `.dockerignore` files exclude local `.env` files, signing keys, node_modules, and build output. MongoDB data and secrets never belong in an image. Existing legacy items without a list are not returned by the list API; back up and migrate an existing database before switching a production installation.
 
-Verified locally: both production images build from clean Docker contexts and run as non-root without bundled local secret files. Full-stack container tests pass for secure cookie forwarding, valid/foreign origins, cross-browser persistence, list/item CRUD, account isolation, readiness, pages, and proxy request-size limits. Compose configuration, workflow structure, and workflow shell syntax were also checked. An existing unused-variable lint warning in the dashboard does not fail the build.
+Verified locally: both production images build from clean Docker contexts and run as non-root without bundled local secret files. Full-stack container tests pass for secure cookie forwarding, valid/foreign origins, cross-browser persistence, list/item CRUD, account isolation, readiness, pages, and proxy request-size limits. Compose configuration, workflow structure, and workflow shell syntax were also checked. Frontend lint and type checks pass without warnings.
 
 Railway authentication and repository/environment secrets are not configured in this workspace, so publishing to GHCR and deployment to Railway have not been executed here. A public deployment is only verified once a configured GitHub Actions release and its live smoke checks succeed; a live submission URL is not included here.
 

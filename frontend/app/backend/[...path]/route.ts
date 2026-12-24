@@ -40,8 +40,11 @@ async function proxy(request: NextRequest, context: RouteContext) {
             status: upstream.status,
             headers: responseHeaders,
         });
-    } catch (err: any) {
-        console.log(`My ERROR: ${err}`)
+    } catch (err: unknown) {
+        console.error(
+            "Backend proxy request failed:",
+            err instanceof Error ? err.message : "Unknown error",
+        );
         return Response.json(
             {
                 message:

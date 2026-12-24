@@ -7,21 +7,6 @@ import { api } from "@/app/lib/api";
 import { Icon } from "@/app/lib/icons";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 
-const ENFORCE_STYLES = {
-    save_btn: {
-        color: "white",
-        backgroundColor: "lightgreen",
-        borderRadius: "4px",
-        padding: "1px 3px",
-    },
-    cancel_btn: {
-        color: "white",
-        backgroundColor: "red",
-        borderRadius: "4px",
-        padding: "1px 3px",
-    },
-};
-
 export default function Content() {
     const { user, loading, restore, active, search, busy, error, mutate } =
         useAuth();
