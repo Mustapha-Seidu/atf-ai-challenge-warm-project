@@ -16,7 +16,8 @@ RUN npm ci --omit=dev --no-audit --no-fund
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 ARG APP_VERSION=development
-ENV NODE_ENV=production PORT=8000 APP_VERSION=$APP_VERSION
+ARG RAILWAY_GIT_COMMIT_SHA
+ENV NODE_ENV=production PORT=8000 APP_VERSION=${RAILWAY_GIT_COMMIT_SHA:-$APP_VERSION}
 COPY --from=dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/build ./build
 COPY --chown=node:node package.json ./

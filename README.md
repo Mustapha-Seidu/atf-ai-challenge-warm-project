@@ -6,13 +6,14 @@ Next.js frontend, Express API, and MongoDB. Includes email/password accounts, pr
 
 ```text
 GitHub pull request: build Docker images → run production-container tests
-GitHub main push:   build → test → push tested images to GHCR → update Railway image digests
+GitHub main push:   CI checks → Railway GitHub integration builds Dockerfiles → deploy
+Optional manual:   build/test → GHCR → Railway image digests (requires RAILWAY_TOKEN)
 
 Browser ─HTTPS→ Railway frontend ─private HTTP→ Railway backend ─private→ MongoDB
                    /backend/* proxy             cookie auth
 ```
 
-Railway pulls the images that GitHub Actions built; it does not rebuild the source. This uses GitHub Container Registry (GHCR) because Railway deploys registry images rather than accepting a `docker push` directly. Every release uses immutable image digests and carries the commit SHA in both images. The deployment job checks that both running versions match that SHA.
+The default path uses Railway's native GitHub integration: GitHub Actions tests the containers and Railway builds the same Dockerfiles after CI passes. No Railway API token, GitHub Actions deployment secret, or GHCR package is needed for this path. The optional, manually triggered image workflow preserves the prebuilt GHCR deployment path with immutable digests. Choose one deployment path for each service.
 
 Passwords are hashed with bcrypt. Sessions use one-day HttpOnly, Secure, SameSite=Lax cookies in production. The browser only calls the frontend origin. The server-side proxy forwards cookies and the request Origin to Express. The API checks ownership and rejects foreign browser origins. Signup passwords require 8–32 characters with uppercase, lowercase, a number, and a symbol.
 
@@ -62,13 +63,61 @@ The integration tests create uniquely named test users. They exercise signup/log
 
 To restart: `docker compose --env-file .env.docker up --detach --wait`. To remove containers without deleting database contents: `docker compose --env-file .env.docker down`. Deleting the named volume erases local data.
 
-## First Railway deployment
+## Railway deployment from GitHub (no RAILWAY_TOKEN)
+
+This is the default deployment path. `.github/workflows/railway-github.yml` runs on pushes to `main` and on pull requests. It builds both Docker images and tests the isolated production stack without publishing packages or calling Railway's API. Railway's installed GitHub integration detects the push, waits for CI, then builds and deploys each service from its Dockerfile.
+
+No `RAILWAY_TOKEN`, GitHub production environment, GHCR credentials, or API deployment script is required. This does **not** make Railway hosting free: compute, database, storage, and builds remain subject to your Railway account's plan, trial, and usage limits. See [Railway pricing](https://docs.railway.com/pricing).
+
+### Connect the repository once
+
+1. Connect your GitHub account to Railway and grant Railway's GitHub App access to this repository. At least one Railway project member must have contributor access to the repository.
+2. In a Railway project, create two empty services named **backend** and **frontend**. Add MongoDB with persistent storage, or use your existing secured database.
+3. Set each app service's Root Directory **before its first deploy**:
+
+   | Service  | Root Directory | Builder    | Dockerfile   |
+   | -------- | -------------- | ---------- | ------------ |
+   | backend  | `/backend`     | Dockerfile | `Dockerfile` |
+   | frontend | `/frontend`    | Dockerfile | `Dockerfile` |
+
+   Each Dockerfile's build context is its own folder. Leave custom build/start commands empty; the Dockerfiles supply them. If migrating existing image services, disconnect the Docker Image source first. Do not leave the source configured as a GHCR image.
+
+4. Connect **both** services to this GitHub repository, select branch **main**, and enable automatic deployments. If you deploy another branch, update the push branch in `railway-github.yml` to match.
+5. Use the runtime variables and health settings in [Runtime variables and networking](#runtime-variables-and-networking). In particular, production signing keys remain required even though an API token is not. Generate a frontend public domain with target port 3000 and set backend `APP_ORIGIN` to its exact HTTPS origin.
+6. Push this workflow to `main`. In each Railway service's Settings, enable **Wait for CI** after the push workflow is detected. Accept any pending GitHub App permission updates. For the first deployment, confirm CI has passed before deploying; subsequent pushes can be gated automatically.
+7. Apply the staged settings and deploy. Railway builds `/backend/Dockerfile` and `/frontend/Dockerfile` separately. Check backend `/ready-check` and frontend `/health`, then perform the browser checks below.
+
+Do not restrict watch paths initially if you want every push to trigger both services. The new workflow has no path filter or cancellation group, so it runs checks on every push to the configured branch. Failed CI should prevent deployment when Wait for CI is enabled.
+
+### Normal updates
+
+```sh
+git add .
+git commit -m "Update application"
+git push origin main
+```
+
+GitHub Actions runs **Railway GitHub checks**. Railway handles the actual deployment automatically through the repository connection; a successful CI run alone cannot configure or deploy a service that has not been connected in Railway. The optional token-based workflow is manual-only and cannot fail or deploy automatically on pushes.
+
+Railway supplies `RAILWAY_GIT_COMMIT_SHA` to the Docker build, and the images use it as their reported version. Check `https://<frontend-domain>/health` after deployment; `version` and `backendVersion` should match the deployed commit after both services update. You can also run the read-only checks yourself:
+
+```sh
+TEST_APP_URL=https://<frontend-domain> node scripts/smoke.cjs
+```
+
+To roll back this path, use each Railway service's previous successful deployment, or revert the code in Git and push the revert. Do not run the optional GHCR workflow against these GitHub-connected services unless deliberately switching their source back to images.
+
+See [GitHub autodeploys and Wait for CI](https://docs.railway.com/deployments/github-autodeploys) and [monorepo root directories](https://docs.railway.com/deployments/monorepo).
+
+## Optional: deploy prebuilt GHCR images with a Railway token
+
+The existing `.github/workflows/railway.yml` is retained as **Optional GHCR image deployment**, but is now manual-only (`workflow_dispatch`). Use this alternative only when you want GitHub to publish the tested images and update Railway via its API. It still requires the token and GitHub production configuration below. It does not run on ordinary pushes or pull requests.
 
 You need a GitHub repository with Actions/Packages enabled and a Railway project. Use a Railway-managed MongoDB with persistent storage, or an existing properly secured MongoDB deployment with backups. Never expose the local Compose MongoDB configuration publicly.
 
 ### 1. Publish the first images
 
-Push this code to the `main` branch. In GitHub → Actions → **Test containers and deploy to Railway**, choose **Run workflow**, branch `main`, and enable **publish_only**. This builds, tests, and publishes images while skipping Railway deployment. An automatic main push before configuration is complete can fail the deploy job; the publish-only bootstrap avoids needing deployment credentials first.
+Push this code to the `main` branch. In GitHub → Actions → **Optional GHCR image deployment**, choose **Run workflow**, branch `main`, and enable **publish_only**. This builds, tests, and publishes images while skipping Railway deployment. Ordinary pushes only run the token-free GitHub checks. Use this manual publish-only run to create the initial packages without deployment credentials.
 
 Two packages are created, with the repository name lowercased:
 
@@ -81,13 +130,17 @@ No custom publishing token is needed: Actions uses its `GITHUB_TOKEN` with `pack
 
 Images may be private by default. Railway supports private registry credentials on its Pro plan; public images work on other plans. For private GHCR packages, create a separate GitHub token with `read:packages` and access to both packages (authorize organization SSO if required). Store it in each Railway service's **Source → Registry Credentials**. Do not give Railway the short-lived Actions token. Alternatively, explicitly make both packages public if publishing the application images is acceptable.
 
-### 2. Create the Railway services
+### 2. Create Docker Image services (optional path)
+
+These source settings apply only to the prebuilt-image path; GitHub-connected services should follow the token-free section above.
 
 Create Docker Image services named **backend** and **frontend**, using the corresponding published image paths above. Do not connect these services to GitHub source builds. Clear any build/start command overrides: each image supplies its own CMD. Disable image auto updates so releases remain controlled by CI.
 
 Also add MongoDB with a persistent volume. The examples below assume its Railway service is named **MongoDB**. Adapt references if you use other service names.
 
-Generate a public HTTPS domain for **frontend**, target port **3000**. Keep backend and MongoDB private. Set the following runtime variables in Railway:
+### Runtime variables and networking
+
+These settings apply to **both** deployment paths. Generate a public HTTPS domain for **frontend**, target port **3000**. Keep backend and MongoDB private. Set the following runtime variables in Railway:
 
 | Service  | Variable                 | Value                                                   |
 | -------- | ------------------------ | ------------------------------------------------------- |
@@ -99,7 +152,7 @@ Generate a public HTTPS domain for **frontend**, target port **3000**. Keep back
 | frontend | `PORT`                   | `3000`                                                  |
 | frontend | `BACKEND_URL`            | `http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:8000`       |
 
-`NODE_ENV=production` and frontend `HOSTNAME=0.0.0.0` are set in the images. The backend binds to `::` to support Railway private IPv6 networking and IPv4 connections. `APP_VERSION` is built into each image; do not override it in Railway, since CI uses it to verify the release.
+`NODE_ENV=production` and frontend `HOSTNAME=0.0.0.0` are set in the images. The backend binds to `::` to support Railway private IPv6 networking and IPv4 connections. `APP_VERSION` comes from the Railway Git commit SHA for native GitHub builds, or from the GitHub Actions commit SHA for prebuilt images. Do not override it in Railway.
 
 Generate a production key pair in a secure directory outside the repository:
 
@@ -140,7 +193,7 @@ Copy IDs from Railway service/project URLs or its settings. Database credentials
 
 ### 4. Deploy and verify
 
-Run the workflow on `main` with **publish_only disabled**, or push another commit to `main`.
+Manually run **Optional GHCR image deployment** on `main` with **publish_only disabled**. A push alone never triggers this optional workflow.
 
 The workflow:
 
@@ -151,7 +204,7 @@ The workflow:
 5. Uses pinned Railway CLI `5.91.2` to update both service image sources to their exact `@sha256:…` digests in one environment configuration change. Railway pulls and deploys those images without rebuilding.
 6. Polls the public HTTPS health endpoint until both services report the expected commit, then checks the public pages and foreign-origin rejection. A failed check fails the deployment job.
 
-Pull requests build and test only; they neither publish images nor deploy. Deployment runs are serialized so overlapping pushes cannot change the same production services concurrently. GitHub `main` push/deploy permissions and any environment approvals control production releases.
+The default **Railway GitHub checks** workflow runs on pushes and pull requests without publishing images or using tokens. Optional image deployment runs only when manually selected on `main`; those manual runs are serialized. GitHub permissions and any production environment approvals control the optional releases.
 
 After CI succeeds, manually check the live site in a browser: signup, create a list, add/complete/edit/delete a task, rename/delete a list with confirmation, refresh, sign out, and verify the hamburger drawer on a phone. Also sign in from another browser to verify persisted data. CI tests cover the API and server responses, not a full interactive browser walkthrough.
 
@@ -169,7 +222,7 @@ Troubleshooting:
 - **Login works but session disappears:** inspect the proxied Secure/HttpOnly cookie, use HTTPS, and ensure the same JWT key pair is kept across deploys and replicas.
 - **Frontend returns 503:** check `BACKEND_URL`, the backend's private domain and port 8000, and backend readiness. Rebuilds are not required for a URL change.
 - **Health waits on an old commit:** remove any Railway `APP_VERSION` override and verify both image sources reference this release. Check each service's deployment logs.
-- **Railway is building from source:** disconnect the GitHub source and configure a Docker Image source; this workflow does not use `railway up`.
+- **Wrong deployment path:** source builds are expected for GitHub-connected services. For the optional prebuilt workflow, use Docker Image services instead. Do not enable both release methods for the same services.
 
 ## Verification and project notes
 
@@ -181,4 +234,4 @@ Verified locally: both production images build from clean Docker contexts and ru
 
 Railway authentication and repository/environment secrets are not configured in this workspace, so publishing to GHCR and deployment to Railway have not been executed here. A public deployment is only verified once a configured GitHub Actions release and its live smoke checks succeed; a live submission URL is not included here.
 
-References: [Railway image deployment](https://railway.com/guides/private-container-registry), [private registries](https://docs.railway.com/builds/private-registries), [environment configuration](https://docs.railway.com/cli/environment), and [Next.js standalone output](https://nextjs.org/docs/app/api-reference/config/next-config-js/output).
+References: [Railway GitHub autodeploys](https://docs.railway.com/deployments/github-autodeploys), [Railway image deployment](https://railway.com/guides/private-container-registry), [private registries](https://docs.railway.com/builds/private-registries), [environment configuration](https://docs.railway.com/cli/environment), and [Next.js standalone output](https://nextjs.org/docs/app/api-reference/config/next-config-js/output).

@@ -1,0 +1,67 @@
+name: Railway GitHub checks
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+# Railway's GitHub integration performs deployment after these checks pass.
+# Do not cancel queued runs: every push should finish its CI checks.
+jobs:
+    checks:
+        runs-on: ubuntu-latest
+        timeout-minutes: 30
+        env:
+            BACKEND_IMAGE: surgitech-backend:ci
+            FRONTEND_IMAGE: surgitech-frontend:ci
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+            - uses: docker/setup-buildx-action@v3
+            - name: Build backend image
+              uses: docker/build-push-action@v6
+              with:
+                  context: ./backend
+                  platforms: linux/amd64
+                  load: true
+                  tags: surgitech-backend:ci
+                  build-args: APP_VERSION=${{ github.sha }}
+                  cache-from: type=gha,scope=backend
+                  cache-to: type=gha,mode=max,scope=backend
+            - name: Build frontend image (includes lint and type checks)
+              uses: docker/build-push-action@v6
+              with:
+                  context: ./frontend
+                  platforms: linux/amd64
+                  load: true
+                  tags: surgitech-frontend:ci
+                  build-args: APP_VERSION=${{ github.sha }}
+                  cache-from: type=gha,scope=frontend
+                  cache-to: type=gha,mode=max,scope=frontend
+            - name: Start isolated production containers
+              run: |
+                  node scripts/create-dev-keys.cjs
+                  docker compose --project-name surgitech-ci --env-file .env.docker up --no-build --detach --wait --wait-timeout 180
+            - name: Test authentication, persistence and account isolation through the frontend proxy
+              run: node backend/tests/integration.cjs
+              env:
+                  TEST_API_URL: http://localhost:3000/backend
+                  TEST_APP_ORIGIN: http://localhost:3000
+                  REQUIRE_SECURE_COOKIE: "1"
+            - name: Smoke test pages, health and origin rejection
+              run: node scripts/smoke.cjs
+              env:
+                  TEST_APP_URL: http://localhost:3000
+                  EXPECTED_VERSION: ${{ github.sha }}
+            - name: Show container logs on failure
+              if: failure()
+              run: docker compose --project-name surgitech-ci --env-file .env.docker logs --tail 100
+            - name: Clean up isolated test containers
+              if: always()
+              run: docker compose --project-name surgitech-ci --env-file .env.docker down --volumes --remove-orphans
