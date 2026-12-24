@@ -24,6 +24,8 @@ function useWorkspace() {
     }
 
     async function restore() {
+        setLoading(true);
+        setError("");
         try {
             const result = await api.me();
             setUser(result.data);

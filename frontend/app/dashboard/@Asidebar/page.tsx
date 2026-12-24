@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef, FormEvent } from "react";
 import { useAuth } from "@/context/auth.context";
 import { api } from "@/app/lib/api";
+import { LoadingSpinner } from "@/components/loading-spinner";
 import { Icon } from "@/app/lib/icons";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 
@@ -111,8 +112,13 @@ function SidebarNavigation({
                     <button
                         className="bg-green-500 text-white rounded py-1 px-2"
                         disabled={busy}
+                        aria-busy={busy}
                     >
-                        Create list
+                        {busy ? (
+                            <LoadingSpinner label="Saving changes" />
+                        ) : (
+                            "Create list"
+                        )}
                     </button>
                     <button
                         className="bg-red-400 text-white rounded py-1 px-2"

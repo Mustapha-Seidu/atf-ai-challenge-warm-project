@@ -1,5 +1,6 @@
 "use client";
 
+import { LoadingSpinner } from "@/components/loading-spinner";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
 type ConfirmationDialogProps = {
@@ -102,7 +103,7 @@ export function ConfirmationDialog({
                             : "bg-[#286e4b] hover:bg-[#205c40]"
                     }`}
                 >
-                    {busy ? busyLabel : confirmLabel}
+                    {busy ? <LoadingSpinner label={busyLabel} /> : confirmLabel}
                 </button>
             </div>
         </dialog>

@@ -109,6 +109,153 @@ To roll back this path, use each Railway service's previous successful deploymen
 
 See [GitHub autodeploys and Wait for CI](https://docs.railway.com/deployments/github-autodeploys) and [monorepo root directories](https://docs.railway.com/deployments/monorepo).
 
+## Runtime variables and networking
+
+These settings apply to **both** deployment paths. Reference examples assume services named `backend` and `MongoDB`; use your exact, case-sensitive service names. Generate a public HTTPS domain for **frontend**, target port **3000**. Keep backend and MongoDB private. Set the following runtime variables in Railway:
+
+| Service  | Variable                 | Value                                                   |
+| -------- | ------------------------ | ------------------------------------------------------- |
+| backend  | `PORT`                   | `8000`                                                  |
+| backend  | `MONGO_URL`              | `${{MongoDB.MONGO_URL}}` or your secured MongoDB URI    |
+| backend  | `APP_ORIGIN`             | `https://<your-frontend-domain>` with no trailing slash |
+| backend  | `JWT_PRIVATE_KEY_BASE64` | Base64-encoded production private PEM, sealed           |
+| backend  | `JWT_PUBLIC_KEY_BASE64`  | Base64-encoded matching public PEM, sealed              |
+| frontend | `PORT`                   | `3000`                                                  |
+| frontend | `BACKEND_URL`            | `http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:8000`       |
+
+`NODE_ENV=production` and frontend `HOSTNAME=0.0.0.0` are set in the images. The backend binds to `::` to support Railway private IPv6 networking and IPv4 connections. `APP_VERSION` comes from the Railway Git commit SHA for native GitHub builds, or from the GitHub Actions commit SHA for prebuilt images. Do not override it in Railway.
+
+### Production JWT keys: generate, encode, validate, then deploy
+
+Complete this step **before deploying the backend**. It applies to both the native GitHub path and the optional image path. These JWT keys are application secrets; they are unrelated to the optional `RAILWAY_TOKEN`. The old `ACCESS_KEY` and `REFRESH_ACCESS_KEY` variables are not read by the current authentication code. Sessions expire after one day; there is no automatic refresh-token flow.
+
+The required transformation is:
+
+```text
+Complete PEM file (BEGIN line + key body + END line + line breaks)
+    → base64-encode the entire file ONCE
+    → paste only that command's output into Railway's Value field
+```
+
+Base64 is an encoding, not encryption. Treat the encoded private key as a secret just like the original file. Do not commit it, put it in build arguments or frontend variables, or share it in screenshots, chat, CI logs, or support tickets.
+
+#### 1. Generate one matching production pair
+
+Open a terminal in a secure directory **outside the repository**, and keep it open for the encoding commands below. You need OpenSSL. Use a production pair separate from local development and CI keys.
+
+If you already have a valid matching pair, use those files and skip generation. The `-out` options below write files and can overwrite existing files with the same names. Do not regenerate keys for every deployment: replacing them invalidates existing sessions. Back up the production pair in a secure secret store.
+
+```sh
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private_T.key
+openssl pkey -in private_T.key -pubout -out public_T.key
+```
+
+These commands **create files**. Any dots, plus signs, or progress messages printed by OpenSSL are not the key and must not be copied to Railway. `public_T.key` is derived from `private_T.key`, so these two files belong together. The generated private key is unencrypted; protect the file and store its encoded value as a sealed Railway variable.
+
+#### 2. Encode the complete files, separately
+
+Still in the directory containing those two files, run the following commands **one at a time**. Node.js is already required by this project; these encoding commands work on Linux, macOS, and Windows and print a single base64 line with a final newline.
+
+For **`JWT_PRIVATE_KEY_BASE64`**, run:
+
+```sh
+node -e "console.log(require('node:fs').readFileSync('private_T.key').toString('base64'))"
+```
+
+Copy the entire output line into the **Value** field for `JWT_PRIVATE_KEY_BASE64`. Keep this output private.
+
+For **`JWT_PUBLIC_KEY_BASE64`**, run separately:
+
+```sh
+node -e "console.log(require('node:fs').readFileSync('public_T.key').toString('base64'))"
+```
+
+Copy that entire output line into the **Value** field for `JWT_PUBLIC_KEY_BASE64`.
+
+If your files are in another folder, change the filenames in the commands to their actual paths. For example, when running from the repository root against development keys, use `backend/keys/private_T.key` and `backend/keys/public_T.key`. The path is an input to the command; it is not the Railway variable's value.
+
+The equivalent Linux commands are `base64 -w 0 private_T.key` and `base64 -w 0 public_T.key`; on macOS use `base64 < private_T.key | tr -d '\n'` and the corresponding public filename. Those commands do not print a final newline: do not accidentally copy your terminal prompt after the output. The Node commands above avoid that ambiguity.
+
+**What exactly goes into Railway?**
+
+| Part                                                       | What to enter                                                                                             |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Variable name                                              | Exactly `JWT_PRIVATE_KEY_BASE64` or `JWT_PUBLIC_KEY_BASE64`                                               |
+| Variable value                                             | Only the full output line from the matching encoding command                                              |
+| PEM BEGIN/END lines                                        | They are included in the input file and encoded automatically; do not paste or add them around the output |
+| Quotes, backticks, or shell prompt                         | Do not include them                                                                                       |
+| `JWT_PRIVATE_KEY_BASE64=` / `JWT_PUBLIC_KEY_BASE64=`       | Do not include an assignment in Railway's Value field; the name has its own field                         |
+| An old password, random string, or OpenSSL progress output | Never use these as a key value                                                                            |
+
+Do not remove PEM headers before encoding. Do not encode only the text between them. Do not run the base64 command on a file containing an already encoded value: that encodes it twice.
+
+#### 3. Validate the values locally without printing the keys
+
+The validator checks key parsing, RSA type, minimum 2048-bit size, matching public/private halves, and a token sign/verify round trip. It does not need MongoDB or a running API.
+
+For a local check, put the **same two encoded values you intend to deploy** in your ignored `backend/.env`, using the exact variable names. Remove the leading `#` from those two example lines when using environment-based keys. Do not put raw PEM text there. Then run from `backend`:
+
+```sh
+npm ci
+npm run build
+NODE_ENV=production npm run check:keys
+```
+
+The last command is for Linux/macOS. In PowerShell, use `$env:NODE_ENV = 'production'; npm run check:keys` for the last step. Expected successful output:
+
+```text
+PASS: JWT keys are valid, match, and can sign/verify an RS256 session.
+```
+
+Use production mode for this check: development mode falls back to `backend/keys/*.key` when a variable is absent, which could validate local files instead of the values you intended to deploy. If JWT variables are present, they take precedence over local key files; changing the files will not fix an old, incorrect environment value. Existing shell environment variables also take precedence over `.env`, so clear stale exports or use a fresh terminal if edits appear to have no effect.
+
+This local check does **not** prove that Railway has the same values. It only validates the environment supplied to the local command. The validator never prints the private key or generated token. `npm run test:keys` runs regression tests using temporary generated test keys, not your production keys.
+
+#### 4. Set the values on the correct Railway service
+
+1. Open the intended Railway **project** and select its active deployment **environment**, such as `production`.
+2. Open the **backend** service → **Variables**. These variables do not belong on the frontend service or in GitHub Actions secrets.
+3. Create/update `JWT_PRIVATE_KEY_BASE64` and `JWT_PUBLIC_KEY_BASE64`. Paste the two validated output lines into their separate Value fields, without PEM headers, assignments, quotes, or a leading `#`. Use sealed variables where available.
+4. Apply any staged variable changes and deploy/redeploy the backend using the latest code. Saving a different environment's variables, or looking at logs from an older deployment, will not verify the current backend.
+5. Check the newest backend deployment's runtime logs. Startup validation rejects invalid keys **before** the API begins accepting requests. Correct the configuration instead of removing validation.
+6. Confirm backend readiness, then sign in through the frontend over HTTPS. After both services are ready, frontend `/health` should return `ok: true`.
+
+Docker excludes `.env` and `keys/` from its build context. Committing `.env.example`, editing a local `.env`, or uploading PEM files to your workstation does not configure Railway. In production, the backend requires both environment variables and does not fall back to key files. Keep the same pair across deployments and backend replicas.
+
+#### 5. Resolve the exact diagnostic
+
+Errors name the affected variable but never include its value. Share only the error message if you need help.
+
+| Error text contains                                     | Meaning and action                                                                                                                                      |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing or empty on this backend service`              | Check the exact name, backend service, active environment, and staged changes; then redeploy. A commented `# ...` example is not a configured variable. |
+| `contains raw PEM text`                                 | The value contains a `-----BEGIN ...` line. Encode the original complete PEM file once and paste only the output.                                       |
+| `includes the variable assignment`                      | Remove the `JWT_...=` prefix from Railway's Value field.                                                                                                |
+| `not valid base64`                                      | Re-copy the full command output without quotes, backticks, labels, a terminal prompt, or other extra characters.                                        |
+| `base64-encoded twice`                                  | Start from the original PEM file, not an exported base64 string; encode it only once.                                                                   |
+| `contains a PUBLIC key` for the private variable        | Encode `private_T.key` for `JWT_PRIVATE_KEY_BASE64`; the files/values were swapped.                                                                     |
+| `contains a PRIVATE key` for the public variable        | Encode `public_T.key` for `JWT_PUBLIC_KEY_BASE64`.                                                                                                      |
+| `encrypted private key`                                 | This app does not accept a passphrase-protected private key. Use the unencrypted output of the documented generation command and protect its storage.   |
+| `literal backslash-n`                                   | Do not replace PEM line breaks with the characters `\n`; encode the original file directly.                                                             |
+| `decodes successfully, but ... not a valid RSA ... PEM` | The encoded content is incomplete, the wrong file, or unsupported content. Validate the complete original file and re-encode it.                        |
+| `at least 2048 bits for RS256`                          | Use the documented RSA 2048-bit-or-larger generation command.                                                                                           |
+| `does not match`                                        | Derive the public key from the same private file, then encode both files again. Do not mix pairs from different machines or generations.                |
+
+Older backend versions reported one generic “must contain the base64 encoding” error for several of these cases, including missing variables. Deploy the latest validation code to get the specific diagnostic. A valid local configuration and an invalid Railway configuration can coexist; changing one never updates the other automatically.
+
+A signed-out `GET /auth/me` returning **401** is expected. A **400** login response means the request or credentials were rejected. A **500** means a server-side failure: inspect the current runtime logs rather than assuming a CORS problem. A **403** on login/mutations points to the origin check; verify `APP_ORIGIN`. A **503** from the frontend proxy points to backend reachability/readiness; verify `BACKEND_URL` and the actual backend port.
+
+Configure Railway service deployment settings:
+
+| Setting             | backend               | frontend              |
+| ------------------- | --------------------- | --------------------- |
+| Healthcheck path    | `/ready-check`        | `/health`             |
+| Healthcheck timeout | 120 seconds           | 120 seconds           |
+| Restart policy      | On failure, 5 retries | On failure, 5 retries |
+| App sleeping        | Disabled              | Disabled              |
+
+Frontend `/health` also checks backend database readiness. Docker HEALTHCHECK instructions support local Compose; configure Railway's healthcheck settings explicitly because container healthchecks do not replace platform settings. Make sure the database volume and services remain active throughout judging.
+
 ## Optional: deploy prebuilt GHCR images with a Railway token
 
 The existing `.github/workflows/railway.yml` is retained as **Optional GHCR image deployment**, but is now manual-only (`workflow_dispatch`). Use this alternative only when you want GitHub to publish the tested images and update Railway via its API. It still requires the token and GitHub production configuration below. It does not run on ordinary pushes or pull requests.
@@ -136,43 +283,7 @@ These source settings apply only to the prebuilt-image path; GitHub-connected se
 
 Create Docker Image services named **backend** and **frontend**, using the corresponding published image paths above. Do not connect these services to GitHub source builds. Clear any build/start command overrides: each image supplies its own CMD. Disable image auto updates so releases remain controlled by CI.
 
-Also add MongoDB with a persistent volume. The examples below assume its Railway service is named **MongoDB**. Adapt references if you use other service names.
-
-### Runtime variables and networking
-
-These settings apply to **both** deployment paths. Generate a public HTTPS domain for **frontend**, target port **3000**. Keep backend and MongoDB private. Set the following runtime variables in Railway:
-
-| Service  | Variable                 | Value                                                   |
-| -------- | ------------------------ | ------------------------------------------------------- |
-| backend  | `PORT`                   | `8000`                                                  |
-| backend  | `MONGO_URL`              | `${{MongoDB.MONGO_URL}}` or your secured MongoDB URI    |
-| backend  | `APP_ORIGIN`             | `https://<your-frontend-domain>` with no trailing slash |
-| backend  | `JWT_PRIVATE_KEY_BASE64` | Base64-encoded production private PEM, sealed           |
-| backend  | `JWT_PUBLIC_KEY_BASE64`  | Base64-encoded matching public PEM, sealed              |
-| frontend | `PORT`                   | `3000`                                                  |
-| frontend | `BACKEND_URL`            | `http://${{backend.RAILWAY_PRIVATE_DOMAIN}}:8000`       |
-
-`NODE_ENV=production` and frontend `HOSTNAME=0.0.0.0` are set in the images. The backend binds to `::` to support Railway private IPv6 networking and IPv4 connections. `APP_VERSION` comes from the Railway Git commit SHA for native GitHub builds, or from the GitHub Actions commit SHA for prebuilt images. Do not override it in Railway.
-
-Generate a production key pair in a secure directory outside the repository:
-
-```sh
-openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private_T.key
-openssl pkey -in private_T.key -pubout -out public_T.key
-```
-
-Base64-encode each **entire PEM file**, on one line (`base64 -w 0 private_T.key` on Linux; `base64 < private_T.key | tr -d '\n'` on macOS). Paste the results into the respective sealed Railway variables. Keep the original private key in a password manager or secret store. Do not put either key in Dockerfiles, build arguments, GitHub Actions logs, or the repository. Rotate keys deliberately: changing them invalidates existing sessions.
-
-Configure Railway service deployment settings:
-
-| Setting             | backend               | frontend              |
-| ------------------- | --------------------- | --------------------- |
-| Healthcheck path    | `/ready-check`        | `/health`             |
-| Healthcheck timeout | 120 seconds           | 120 seconds           |
-| Restart policy      | On failure, 5 retries | On failure, 5 retries |
-| App sleeping        | Disabled              | Disabled              |
-
-Frontend `/health` also checks backend database readiness. Docker HEALTHCHECK instructions support local Compose; configure Railway's healthcheck settings explicitly because container healthchecks do not replace platform settings. Make sure the database volume and services remain active throughout judging.
+Also add MongoDB with a persistent volume. Use the shared [runtime variables and networking](#runtime-variables-and-networking) settings above before continuing with this optional deployment path.
 
 ### 3. Configure GitHub production deployment
 

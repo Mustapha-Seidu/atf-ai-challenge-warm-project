@@ -4,6 +4,7 @@ import { useState, FormEvent, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/app/lib/api";
+import { LoadingSpinner } from "@/components/loading-spinner";
 import { useAuth } from "@/context/auth.context";
 import { Icon } from "@/app/lib/icons";
 
@@ -132,12 +133,25 @@ export function AuthForm({ signup = false }: { signup?: boolean }) {
                             {error}
                         </p>
                     )}
-                    <button disabled={busy || loading}>
-                        {busy
-                            ? "Please wait…"
-                            : signup
-                              ? "Create account"
-                              : "Sign in"}
+                    <button
+                        disabled={busy || loading}
+                        aria-busy={busy || loading}
+                    >
+                        {busy || loading ? (
+                            <LoadingSpinner
+                                label={
+                                    loading
+                                        ? "Checking your session"
+                                        : signup
+                                          ? "Creating account"
+                                          : "Signing in"
+                                }
+                            />
+                        ) : signup ? (
+                            "Create account"
+                        ) : (
+                            "Sign in"
+                        )}
                     </button>
                 </form>
                 <p className="mt-5 text-center text-[13px] text-[#657368] [&_a]:font-bold [&_a]:text-[#286e4b] [&_a]:hover:underline">

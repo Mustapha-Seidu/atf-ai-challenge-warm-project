@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/auth.context";
 import { api } from "@/app/lib/api";
 import { Icon } from "@/app/lib/icons";
+import { PageLoader } from "@/components/page-loader";
+import { LoadingSpinner } from "@/components/loading-spinner";
 import { ConfirmationDialog } from "@/components/confirmation-dialog";
 
 export default function Content() {
@@ -52,7 +54,7 @@ export default function Content() {
             i.content.toLowerCase().includes(search.toLowerCase()),
     );
     if (loading) {
-        return <p role="status">Loading your workspace…</p>;
+        return <PageLoader label="Loading your workspace" />;
     }
 
     if (!user) {
@@ -62,7 +64,7 @@ export default function Content() {
                 <button onClick={() => void restore()}>Try again</button>
             </div>
         ) : (
-            <p role="status">Opening sign in…</p>
+            <PageLoader label="Opening sign in" />
         );
     }
 
@@ -137,7 +139,11 @@ export default function Content() {
                                 className="bg-green-500 rounded py-1 px-2 text-white"
                                 disabled={busy}
                             >
-                                Save name
+                                {busy ? (
+                                    <LoadingSpinner label="Saving changes" />
+                                ) : (
+                                    "Save name"
+                                )}
                             </button>
                             <button
                                 className="bg-red-400 rounded py-1 px-2 text-white"
@@ -210,7 +216,11 @@ export default function Content() {
                                 placeholder="What needs to get done?"
                             />
                             <button disabled={busy}>
-                                {busy ? "Saving…" : "Add task"}
+                                {busy ? (
+                                    <LoadingSpinner label="Saving task" />
+                                ) : (
+                                    "Add task"
+                                )}
                             </button>
                         </form>
                         <div className="min-h-10">
@@ -261,7 +271,11 @@ export default function Content() {
                                                 }}
                                             />
                                             <button disabled={busy}>
-                                                Save
+                                                {busy ? (
+                                                    <LoadingSpinner label="Saving changes" />
+                                                ) : (
+                                                    "Save"
+                                                )}
                                             </button>
                                             <button
                                                 type="button"
@@ -323,9 +337,14 @@ export default function Content() {
                         </div>
                         <div className="flex min-h-[43px] flex-wrap items-center justify-between gap-2 py-2 text-sm text-[#657368] max-[650px]:text-[11px] ">
                             <span>
-                                {busy
-                                    ? "Saving changes…"
-                                    : "Tasks stored in your account"}
+                                {busy ? (
+                                    <LoadingSpinner
+                                        label="Saving changes"
+                                        size="small"
+                                    />
+                                ) : (
+                                    "Tasks stored in your account"
+                                )}
                             </span>
                             <span>{open} open tasks left</span>
                         </div>

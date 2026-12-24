@@ -1,5 +1,6 @@
 # Dependencies (matches root, /frontend, /backend, and all nested folders)
 **/node_modules/
+docs
 
 # Environment & Secret Files (root, /frontend, /backend, and nested)
 .env
