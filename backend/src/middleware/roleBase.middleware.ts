@@ -1,29 +1,22 @@
-import { NextFunction, Request, Response } from "express";
-import { cookieOption, responseObject } from "../utils/globalFunctions";
-import { issueAccessToken, issueRefreshToken, verifyAccessToken, verifyRefreshToken } from "../lib/jwt.token";
+import { Request, Response, NextFunction } from "express";
+import { verifyAccessToken } from "../lib/jwt.token";
+import { User } from "../models/auth.model";
 
-export function requireAuth(req: Request, res: Response, next: NextFunction){
-    const { access_token: token, refresh_token } = req.cookies
-    console.log(`token: ${token}`)
-    try{
-        if(token){
-            const payload = verifyAccessToken(token);
-            req.user = payload;
-            next() // move to next route;
-        } else if(refresh_token){
-            const payload = verifyRefreshToken(refresh_token);
-            // When freshToken is verified successfully, 
-            // then we create a new token and rotate the refreshToken
-            const newToken = issueAccessToken({ id: payload.id });
-            const newRefreshToken = issueRefreshToken({ id: payload.id })
-
-            res.cookie('token', newToken, cookieOption())
-            res.cookie('token', newRefreshToken, cookieOption())
-            next()
-        } else {
-            next(new Error('Missing tokens'))
-        }
-    } catch(err: any){
-        throw err;
+export async function requireAuth(
+    req: Request,
+    res: Response,
+    next: NextFunction,
+) {
+    try {
+        const payload = verifyAccessToken(req.cookies.access_token);
+        if (!(await User.exists({ _id: payload.id })))
+            throw new Error("Invalid session");
+        req.user = payload;
+    } catch {
+        res.status(401).json({
+            message: "Your session has expired. Please sign in.",
+        });
+        return;
     }
+    next();
 }

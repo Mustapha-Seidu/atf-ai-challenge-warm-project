@@ -1,21 +1,20 @@
-type Props = {
-    success: boolean,
-    message: string,
-    // for now, when data structure is completely confirm, this would be adjusted
-    issues?: any[],
-    data?: any 
+import { CookieOptions } from "express";
+
+export function responseObject(input: {
+    success: boolean;
+    message: string;
+    issues?: unknown[];
+    data?: unknown;
+}) {
+    return input;
 }
 
-export function responseObject({success, message, issues, data}: Props){
-    return {success, message, issues, data}
-}
-
-export const cookieOption = function(expiresIn: number = 1){
+export function cookieOption(days = 1): CookieOptions {
     return {
-        httpOnly: process.env.NODE_ENV === 'production',
-        secure: process.env.NODE_ENV === 'production',
+        httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
         path: "/",
-        samesite: 'lax',
-        maxAge: expiresIn * 60 * 60 * 24 * 1000 // 1 days after issuing the cookie
-    }
+        maxAge: days * 86400000,
+    };
 }

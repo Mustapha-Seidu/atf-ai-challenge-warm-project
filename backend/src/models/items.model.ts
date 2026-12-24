@@ -1,26 +1,12 @@
-import mongoose from "mongoose";
-import { itemSchemaType } from "./typing";
-import { ErrorHandler } from "../lib/customErrorHandler";
+import { Schema, model } from "mongoose";
 
-
-const itemSchema = new mongoose.Schema<itemSchemaType>({
-    ownerId:{
-        type: mongoose.Types.ObjectId,
-        require: [true, 'Every item must have an owner.']
+const itemSchema = new Schema(
+    {
+        ownerId: { type: Schema.Types.ObjectId, required: true, index: true },
+        listId: { type: Schema.Types.ObjectId, required: true, index: true },
+        content: { type: String, required: true, trim: true, maxlength: 1000 },
+        done: { type: Boolean, default: false },
     },
-    content: {
-        type: String,
-        require: [true, 'Item must have content'],
-        set: (v: string) => v.trim()
-    }, 
-    done: {
-        type: Boolean,
-        default: false
-    }
-}, {timestamps: true})
-
-
-// mongodb statics method
-
-
-export const Item = mongoose.model('item', itemSchema);
+    { timestamps: true },
+);
+export const Item = model("item", itemSchema);
