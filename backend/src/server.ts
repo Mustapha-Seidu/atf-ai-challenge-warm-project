@@ -72,13 +72,8 @@ connectDB()
     .catch((error: unknown) => {
         console.error(connectionFailureMessage(error));
         process.exitCode = 1;
-    });
-
-app.get("/test", requireAuth, (req, res, next) => {
-    res.status(200).json({
-        dashboard: req.user,
-    });
-});
+    }
+);
 
 // health check
 app.get("/health", (req, res, next) => {
