@@ -34,6 +34,15 @@ export const globalErrorHandler: ErrorRequestHandler = (
         return;
     }
     const status = error.statusCode || error.status || 500;
+    if (status >= 500) {
+        // Log the operation and error category, never request bodies, cookies or keys.
+        console.error("API request failed", {
+            method: req.method,
+            route: `${req.baseUrl}${req.route?.path || ""}`,
+            errorName: error instanceof Error ? error.name : "UnknownError",
+            code: typeof error.code === "string" ? error.code : undefined,
+        });
+    }
     res.status(status).json({
         message:
             status >= 500

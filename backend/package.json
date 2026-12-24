@@ -9,7 +9,9 @@
     "build": "tsc",
     "start": "node --env-file-if-exists=.env build/server.js",
     "dev": "node --env-file-if-exists=.env --watch build/server.js",
-    "test": "node tests/integration.cjs"
+    "test": "node tests/integration.cjs",
+    "check:keys": "node --env-file-if-exists=.env scripts/check-jwt-keys.cjs",
+    "test:keys": "node tests/jwt-config.cjs"
   },
   "keywords": [],
   "author": "",

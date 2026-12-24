@@ -6,7 +6,9 @@ RUN npm ci --no-audit --no-fund
 COPY tsconfig.json ./
 COPY types ./types
 COPY src ./src
-RUN npm run build
+COPY scripts ./scripts
+COPY tests/jwt-config.cjs ./tests/jwt-config.cjs
+RUN npm run build && npm run test:keys
 
 FROM node:24-bookworm-slim AS dependencies
 WORKDIR /app
@@ -20,6 +22,7 @@ ARG RAILWAY_GIT_COMMIT_SHA
 ENV NODE_ENV=production PORT=8000 APP_VERSION=${RAILWAY_GIT_COMMIT_SHA:-$APP_VERSION}
 COPY --from=dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --from=build --chown=node:node /app/build ./build
+COPY --from=build --chown=node:node /app/scripts ./scripts
 COPY --chown=node:node package.json ./
 USER node
 EXPOSE 8000
