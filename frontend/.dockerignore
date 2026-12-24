@@ -1,0 +1,13 @@
+node_modules
+.next
+build
+.git
+.env
+.env.*
+keys
+*.key
+*.pem
+*.log
+*.tsbuildinfo
+AGENTS.md
+README.md

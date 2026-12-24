@@ -1,3 +1,4 @@
+import type { Server } from "node:http";
 import express, { NextFunction, Request, Response } from "express";
 import authRoutes from "./routes/auth.routes";
 import { globalErrorHandler } from "./lib/customErrorHandler";
@@ -46,11 +47,24 @@ app.disable("x-powered-by");
 app.use(express.json());
 app.use(cookieParser());
 
-const PORT = process.env.PORT || 8000;
+const PORT = Number(process.env.PORT || 8000);
+let server: Server | undefined;
+
+process.on("SIGTERM", () => {
+    const deadline = setTimeout(() => process.exit(1), 10000);
+    deadline.unref();
+    if (!server) {
+        void mongoose.disconnect().finally(() => process.exit(0));
+        return;
+    }
+    server.close(() => {
+        void mongoose.disconnect().finally(() => process.exit(0));
+    });
+});
 
 connectDB()
     .then(() => {
-        app.listen(PORT, () => {
+        server = app.listen(PORT, "::", () => {
             console.log(`server listening on http://localhost:${PORT}`);
         });
         console.log("DB connected successfully");
@@ -76,10 +90,11 @@ app.get("/ready-check", (req, res, next) => {
     if (mongoose.connection.readyState == 1) {
         res.status(200).json({
             ready: true,
+            version: process.env.APP_VERSION || "development",
         });
         return;
     }
-    res.status(400).json({
+    res.status(503).json({
         ready: false,
     });
 });

@@ -3,12 +3,17 @@ import mongoose from "mongoose";
 import fs from "node:fs";
 import path from "node:path";
 
-const privateKey = fs.readFileSync(
-    path.join(process.cwd(), "keys", "private_T.key"),
-);
-const publicKey = fs.readFileSync(
-    path.join(process.cwd(), "keys", "public_T.key"),
-);
+function loadKey(variable: string, filename: string): Buffer {
+    const encoded = process.env[variable];
+    if (encoded) return Buffer.from(encoded, "base64");
+    if (process.env.NODE_ENV === "production") {
+        throw new Error(`${variable} is required in production`);
+    }
+    return fs.readFileSync(path.join(process.cwd(), "keys", filename));
+}
+
+const privateKey = loadKey("JWT_PRIVATE_KEY_BASE64", "private_T.key");
+const publicKey = loadKey("JWT_PUBLIC_KEY_BASE64", "public_T.key");
 const options = { issuer: "surgiTech-api", audience: "my client" };
 
 export function issueAccessToken(payload: {

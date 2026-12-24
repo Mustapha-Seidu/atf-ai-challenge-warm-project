@@ -7,14 +7,7 @@ const nextConfig: NextConfig = {
     },
     cacheComponents: true,
     partialPrefetching: true,
-    async rewrites() {
-        const backendUrl = (
-            process.env.BACKEND_URL ?? "http://localhost:8000"
-        ).replace(/\/$/, "");
-        return [
-            { source: "/backend/:path*", destination: `${backendUrl}/:path*` },
-        ];
-    },
+    output: "standalone",
 };
 
 export default nextConfig;

@@ -5,7 +5,13 @@ function client() {
     return async (path, method = "GET", data, status = 200) => {
         const res = await fetch(base + path, {
             method,
-            headers: { "Content-Type": "application/json", Cookie: cookie },
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: cookie,
+                ...(process.env.TEST_APP_ORIGIN
+                    ? { Origin: process.env.TEST_APP_ORIGIN }
+                    : {}),
+            },
             ...(data === undefined ? {} : { body: JSON.stringify(data) }),
         });
         const body = await res.json();
@@ -15,6 +21,19 @@ function client() {
             `${method} ${path}: ${JSON.stringify(body)}`,
         );
         const cookies = res.headers.getSetCookie();
+        if (
+            process.env.REQUIRE_SECURE_COOKIE &&
+            path === "/auth/login" &&
+            status === 200
+        ) {
+            const session = cookies.find((value) =>
+                value.startsWith("access_token="),
+            );
+            assert.ok(session, "Login must forward the session cookie");
+            assert.match(session, /; HttpOnly/i);
+            assert.match(session, /; Secure/i);
+            assert.match(session, /; SameSite=Lax/i);
+        }
         if (cookies.length)
             cookie = cookies.map((c) => c.split(";")[0]).join("; ");
         return body;
@@ -46,6 +65,12 @@ function client() {
         await a(`/lists/${list._id}/items`, "POST", { content: "Milk" }, 201)
     ).data;
     assert.equal((await a("/lists")).data[0].items[0].content, "Milk");
+    const anotherBrowser = client();
+    await anotherBrowser("/auth/login", "POST", { email, password });
+    assert.equal(
+        (await anotherBrowser("/lists")).data[0].items[0].content,
+        "Milk",
+    );
     assert.equal((await b("/lists")).data.length, 0);
     for (const method of ["PATCH", "DELETE"]) {
         await b(

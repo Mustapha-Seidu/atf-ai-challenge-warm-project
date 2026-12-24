@@ -1,0 +1,45 @@
+services:
+    mongo:
+        image: mongo:8.0
+        volumes:
+            - mongo-data:/data/db
+        healthcheck:
+            test:
+                [
+                    "CMD",
+                    "mongosh",
+                    "--quiet",
+                    "--eval",
+                    "db.adminCommand('ping').ok",
+                ]
+            interval: 5s
+            timeout: 5s
+            retries: 20
+    backend:
+        image: ${BACKEND_IMAGE:-surgitech-backend:local}
+        build:
+            context: ./backend
+        environment:
+            NODE_ENV: production
+            PORT: "8000"
+            MONGO_URL: mongodb://mongo:27017/surgitech
+            APP_ORIGIN: http://localhost:${FRONTEND_PORT:-3000}
+            JWT_PRIVATE_KEY_BASE64: ${JWT_PRIVATE_KEY_BASE64:?Run node scripts/create-dev-keys.cjs first}
+            JWT_PUBLIC_KEY_BASE64: ${JWT_PUBLIC_KEY_BASE64:?Run node scripts/create-dev-keys.cjs first}
+        depends_on:
+            mongo:
+                condition: service_healthy
+    frontend:
+        image: ${FRONTEND_IMAGE:-surgitech-frontend:local}
+        build:
+            context: ./frontend
+        environment:
+            BACKEND_URL: http://backend:8000
+            PORT: "3000"
+        ports:
+            - "127.0.0.1:${FRONTEND_PORT:-3000}:3000"
+        depends_on:
+            backend:
+                condition: service_healthy
+volumes:
+    mongo-data:
